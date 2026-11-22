@@ -16,6 +16,16 @@ var ErrStringTooLarge = errors.New("string exceeds maximum allowed size")
 var ErrMemoryLimitSurpassed = errors.New("max cache limit exceeded with that addition")
 var ErrInvalidInteger = errors.New("value is not an integer or out of range")
 
+type Snapshot struct {
+	Entries []SnapshotEntry
+}
+
+type SnapshotEntry struct {
+	Key       string
+	Value     []byte
+	ExpiresAt int64
+}
+
 type Store struct {
 	mu          sync.RWMutex
 	counters    counters
@@ -473,4 +483,89 @@ func (s *Store) StatsInfo() Stats {
 		Evicted:  s.counters.evicted.Load(),
 		Rejected: s.counters.rejected.Load(),
 	}
+}
+
+func (s *Store) Snapshot() Snapshot {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	now := time.Now().UnixMilli()
+	snapshot := Snapshot{
+		Entries: make([]SnapshotEntry, 0, len(s.data)),
+	}
+
+	for key, value := range s.data {
+		expiresAt := s.expire.expireData[key]
+		if expiresAt != 0 && expiresAt <= now {
+			continue
+		}
+
+		snapshot.Entries = append(snapshot.Entries, SnapshotEntry{
+			Key:       key,
+			Value:     append([]byte(nil), value.BorrowBytes()...),
+			ExpiresAt: expiresAt,
+		})
+	}
+	return snapshot
+}
+
+func (s *Store) Restore(snapshot Snapshot) error {
+	tempMap := make(map[string]*ds.SDS, len(snapshot.Entries))
+	tempExpireMap := make(map[string]int64, len(snapshot.Entries))
+	freshLRUCache := ds.NewLRUCache()
+	seenKeys := make(map[string]struct{}, len(snapshot.Entries))
+	now := time.Now().UnixMilli()
+	tempActualUsage := int64(0)
+
+	s.mu.RLock()
+	maxBytes := s.limit.MaxBytes
+	s.mu.RUnlock()
+
+	for _, entry := range snapshot.Entries {
+		if entry.Key == "" {
+			return errors.New("snapshot contains an empty key")
+		}
+		if _, duplicate := seenKeys[entry.Key]; duplicate {
+			return errors.New("snapshot contains a duplicate key")
+		}
+		seenKeys[entry.Key] = struct{}{}
+		if len(entry.Value) > MaxStringSize {
+			return ErrStringTooLarge
+		}
+		if entry.ExpiresAt != 0 && entry.ExpiresAt <= now {
+			continue
+		}
+
+		keyBytes := int64(len(entry.Key))
+		valueBytes := int64(len(entry.Value))
+		if keyBytes > math.MaxInt64-valueBytes {
+			return ErrMemoryLimitSurpassed
+		}
+		entryBytes := keyBytes + valueBytes
+		if entryBytes > maxBytes-tempActualUsage {
+			return ErrMemoryLimitSurpassed
+		}
+
+		sds, err := ds.NewSDSFromBytes(entry.Value)
+		if err != nil {
+			return err
+		}
+
+		tempMap[entry.Key] = sds
+		freshLRUCache.Put(entry.Key)
+		tempActualUsage += entryBytes
+		if entry.ExpiresAt != 0 {
+			tempExpireMap[entry.Key] = entry.ExpiresAt
+		}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.data = tempMap
+	s.lruCache = freshLRUCache
+	s.expire.expireData = tempExpireMap
+	s.actualUsage = tempActualUsage
+
+	return nil
 }

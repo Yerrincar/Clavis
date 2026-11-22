@@ -770,3 +770,69 @@ func TestStoreStats(t *testing.T) {
 		requireStats(t, store, Stats{Rejected: 1})
 	})
 }
+
+func TestStoreRestoreSnapshot(t *testing.T) {
+	store := newLimitedStore(10)
+	if err := store.Set("z", []byte("0"), 0); err != nil {
+		t.Fatalf("Set(z) error = %v", err)
+	}
+
+	now := time.Now()
+	snapshot := Snapshot{Entries: []SnapshotEntry{
+		{Key: "a", Value: []byte("1")},
+		{Key: "b", Value: []byte("2"), ExpiresAt: now.Add(time.Hour).UnixMilli()},
+		{Key: "c", Value: []byte("3"), ExpiresAt: now.Add(-time.Hour).UnixMilli()},
+	}}
+	if err := store.Restore(snapshot); err != nil {
+		t.Fatalf("Restore() error = %v", err)
+	}
+
+	requireStoreValue(t, store, "a", "1")
+	requireStoreValue(t, store, "b", "2")
+	if _, exists := store.Get("c"); exists {
+		t.Fatal("Restore() retained an expired entry")
+	}
+	if _, exists := store.Get("z"); exists {
+		t.Fatal("Restore() retained old Store state")
+	}
+	requireStoreUsage(t, store, 4)
+	requireLRUKey(t, store, "a", true)
+	requireLRUKey(t, store, "b", true)
+
+	store.mu.RLock()
+	_, persistentHasExpiry := store.expire.expireData["a"]
+	_, temporaryHasExpiry := store.expire.expireData["b"]
+	store.mu.RUnlock()
+	if persistentHasExpiry || !temporaryHasExpiry {
+		t.Fatal("Restore() rebuilt incorrect expiry metadata")
+	}
+}
+
+func TestStoreRestoreFailurePreservesStore(t *testing.T) {
+	store := newLimitedStore(2)
+	if err := store.Set("a", []byte("1"), 0); err != nil {
+		t.Fatalf("Set(a) error = %v", err)
+	}
+
+	tooLarge := Snapshot{Entries: []SnapshotEntry{{Key: "a", Value: []byte("12")}}}
+	if err := store.Restore(tooLarge); !errors.Is(err, ErrMemoryLimitSurpassed) {
+		t.Fatalf("Restore() error = %v, want %v", err, ErrMemoryLimitSurpassed)
+	}
+	requireStoreValue(t, store, "a", "1")
+	requireStoreUsage(t, store, 2)
+}
+
+func TestStoreRestoreRejectsDuplicateKeys(t *testing.T) {
+	store := NewStore()
+	duplicateKey := Snapshot{Entries: []SnapshotEntry{
+		{Key: "a", Value: []byte("1")},
+		{Key: "a", Value: []byte("2")},
+	}}
+
+	if err := store.Restore(duplicateKey); err == nil {
+		t.Fatal("Restore() accepted duplicate keys")
+	}
+	if _, exists := store.Get("a"); exists {
+		t.Fatal("Restore() changed the Store after rejecting duplicate keys")
+	}
+}
