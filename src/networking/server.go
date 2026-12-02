@@ -64,9 +64,9 @@ func NewArrayParseState() *arrayParseState {
 	}
 }
 
-func (h *Handler) Server() error {
+func (h *Handler) Server(addr string) error {
 
-	listener, err := net.Listen("tcp", ":8000")
+	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
@@ -140,7 +140,7 @@ func (h *Handler) handleConnection(conn net.Conn) {
 			continue
 		default:
 			if len(queryBuff) == 0 {
-				err = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+				err = conn.SetReadDeadline(time.Now().Add(h.ReadTimeout))
 				if err != nil {
 					return
 				}
@@ -154,7 +154,7 @@ func (h *Handler) handleConnection(conn net.Conn) {
 		}
 
 		if err == resp.IncompleteInput {
-			err = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			err = conn.SetReadDeadline(time.Now().Add(h.ReadTimeout))
 			if err != nil {
 				return
 			}
@@ -248,7 +248,7 @@ func (h *Handler) parseBulk(conn net.Conn, queryBuff *[]byte, readTmp []byte, bu
 	for {
 		if bulkState.mode == "BULK_BODY" {
 			if bulkState.received < bulkState.expected {
-				err := conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+				err := conn.SetReadDeadline(time.Now().Add(h.ReadTimeout))
 				if err != nil {
 					return err
 				}
@@ -272,7 +272,7 @@ func (h *Handler) parseBulk(conn net.Conn, queryBuff *[]byte, readTmp []byte, bu
 		if bulkState.mode == "BULK_TRAILER" {
 			for len(*queryBuff) < 2 {
 				tmp := make([]byte, 1)
-				err := conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+				err := conn.SetReadDeadline(time.Now().Add(h.ReadTimeout))
 				if err != nil {
 					return err
 				}

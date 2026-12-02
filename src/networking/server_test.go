@@ -66,7 +66,8 @@ func TestParseBulkCompletesSplitTrailer(t *testing.T) {
 	}
 	arrayState := NewArrayParseState()
 
-	if err := (&Handler{}).parseBulk(client, &queryBuffer, nil, bulkState, arrayState); err != nil {
+	handler := &Handler{ReadTimeout: time.Second}
+	if err := handler.parseBulk(client, &queryBuffer, nil, bulkState, arrayState); err != nil {
 		t.Fatalf("parseBulk() error = %v", err)
 	}
 	if len(queryBuffer) != 0 {
@@ -209,7 +210,7 @@ func TestHandleConnectionRejectsMalformedRequests(t *testing.T) {
 
 			done := make(chan struct{})
 			go func() {
-				NewHandler().handleConnection(server)
+				NewHandler(5<<30, "", 0, time.Second).handleConnection(server)
 				close(done)
 			}()
 			defer func() {

@@ -25,8 +25,12 @@ func commandSDS(t *testing.T, value string) *ds.SDS {
 	return result
 }
 
+func newTestService() *Service {
+	return NewService(5<<30, "", 0)
+}
+
 func TestExecuteRejectsWrongGetArity(t *testing.T) {
-	reply := NewService().Execute([]*ds.SDS{commandSDS(t, "GET")})
+	reply := newTestService().Execute([]*ds.SDS{commandSDS(t, "GET")})
 
 	if reply.Type != TypeError {
 		t.Fatalf("Execute() reply type = %v, want %v", reply.Type, TypeError)
@@ -37,7 +41,7 @@ func TestExecuteRejectsWrongGetArity(t *testing.T) {
 }
 
 func TestExecutePingReplies(t *testing.T) {
-	service := NewService()
+	service := newTestService()
 
 	if reply := service.Execute([]*ds.SDS{commandSDS(t, "PING")}); reply.Type != TypeStatus || reply.String != "PONG" {
 		t.Fatalf("PING reply = %#v, want PONG status", reply)
@@ -50,7 +54,7 @@ func TestExecutePingReplies(t *testing.T) {
 }
 
 func TestExecuteSetAcceptsOptionalTTL(t *testing.T) {
-	service := NewService()
+	service := newTestService()
 
 	for _, command := range [][]*ds.SDS{
 		{commandSDS(t, "SET"), commandSDS(t, "persistent"), commandSDS(t, "value")},
@@ -63,7 +67,7 @@ func TestExecuteSetAcceptsOptionalTTL(t *testing.T) {
 }
 
 func TestExecuteStatsReply(t *testing.T) {
-	reply := NewService().Execute([]*ds.SDS{commandSDS(t, "STATS")})
+	reply := newTestService().Execute([]*ds.SDS{commandSDS(t, "STATS")})
 	if reply.Type != TypeBulk {
 		t.Fatalf("STATS reply type = %v, want %v", reply.Type, TypeBulk)
 	}

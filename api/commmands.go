@@ -9,8 +9,8 @@ type Cache struct {
 	store *store.Store
 }
 
-func NewCache() *Cache {
-	return &Cache{store: store.NewStore()}
+func NewCache(limit int64) *Cache {
+	return &Cache{store: store.NewStore(limit)}
 }
 
 func (c *Cache) Get(key string) ([]byte, bool) {

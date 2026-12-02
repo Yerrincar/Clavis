@@ -36,9 +36,9 @@ type Store struct {
 	expire      *Expire
 }
 
-func NewStore() *Store {
+func NewStore(limit int64) *Store {
 	return &Store{
-		limit:    NewLimit(),
+		limit:    NewLimit(limit),
 		data:     make(map[string]*ds.SDS),
 		lruCache: ds.NewLRUCache(),
 		expire:   NewExpire(),

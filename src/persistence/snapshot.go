@@ -39,6 +39,9 @@ func (r *countingReader) Read(p []byte) (int, error) {
 
 func Save(path string, snapshot store.Snapshot) error {
 	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
 
 	f, err := os.CreateTemp(dir, ".snapshot.clv.tmp-*")
 	if err != nil {

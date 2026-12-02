@@ -4,9 +4,8 @@ type Limit struct {
 	MaxBytes int64
 }
 
-func NewLimit() *Limit {
+func NewLimit(limit int64) *Limit {
 	return &Limit{
-		//hardcoded, change later
-		MaxBytes: 5 << 30,
+		MaxBytes: limit,
 	}
 }

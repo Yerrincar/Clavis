@@ -7,7 +7,7 @@ import (
 )
 
 func TestCacheGetReturnsCopy(t *testing.T) {
-	backend := store.NewStore()
+	backend := store.NewStore(5 << 30)
 	if err := backend.Set("key", []byte("value"), 0); err != nil {
 		t.Fatalf("Set() error = %v", err)
 	}

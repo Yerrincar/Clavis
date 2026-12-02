@@ -57,10 +57,14 @@ func requireLRUKey(t *testing.T, store *Store, key string, want bool) {
 	}
 }
 
+const defaultStoreMaxBytes int64 = 5 << 30
+
+func newStore() *Store {
+	return NewStore(defaultStoreMaxBytes)
+}
+
 func newLimitedStore(maxBytes int64) *Store {
-	store := NewStore()
-	store.limit.MaxBytes = maxBytes
-	return store
+	return NewStore(maxBytes)
 }
 
 func requireStoreUsage(t *testing.T, store *Store, want int64) {
@@ -83,7 +87,7 @@ func requireStats(t *testing.T, store *Store, want Stats) {
 }
 
 func TestStoreBasicStringCommands(t *testing.T) {
-	store := NewStore()
+	store := newStore()
 	input := []byte("hello")
 
 	if err := store.Set("key", input, 0); err != nil {
@@ -117,7 +121,7 @@ func TestStoreBasicStringCommands(t *testing.T) {
 }
 
 func TestStoreCounters(t *testing.T) {
-	store := NewStore()
+	store := newStore()
 
 	if got, err := store.Incr("counter"); err != nil || got != 1 {
 		t.Fatalf("Incr(missing) = (%d, %v), want (1, nil)", got, err)
@@ -138,7 +142,7 @@ func TestStoreCounters(t *testing.T) {
 }
 
 func TestStoreReadersRemainSafeDuringUpdates(t *testing.T) {
-	store := NewStore()
+	store := newStore()
 	if err := store.Set("text", []byte("a"), 0); err != nil {
 		t.Fatalf("Set(text) error = %v", err)
 	}
@@ -190,7 +194,7 @@ func TestStoreReadersRemainSafeDuringUpdates(t *testing.T) {
 }
 
 func TestStoreExpiredReadCommandsBehaveAsMissing(t *testing.T) {
-	store := NewStore()
+	store := newStore()
 
 	expireStoreKey(t, store, "get", "value")
 	if _, exists := store.Get("get"); exists {
@@ -218,7 +222,7 @@ func TestStoreExpiredReadCommandsBehaveAsMissing(t *testing.T) {
 }
 
 func TestStoreExpiredMutationCommandsCreateNewValues(t *testing.T) {
-	store := NewStore()
+	store := newStore()
 
 	expireStoreKey(t, store, "append", "old")
 	if got, err := store.Append("append", []byte("new")); err != nil || got != 3 {
@@ -240,7 +244,7 @@ func TestStoreExpiredMutationCommandsCreateNewValues(t *testing.T) {
 }
 
 func TestStoreSetWithoutTTLClearsExpiration(t *testing.T) {
-	store := NewStore()
+	store := newStore()
 	if err := store.Set("key", []byte("temporary"), time.Hour); err != nil {
 		t.Fatalf("Set(temporary) error = %v", err)
 	}
@@ -261,7 +265,7 @@ func TestStoreSetWithoutTTLClearsExpiration(t *testing.T) {
 }
 
 func TestStoreGetExpiresKey(t *testing.T) {
-	store := NewStore()
+	store := newStore()
 	if err := store.Set("key", []byte("value"), 20*time.Millisecond); err != nil {
 		t.Fatalf("Set() error = %v", err)
 	}
@@ -275,7 +279,7 @@ func TestStoreGetExpiresKey(t *testing.T) {
 }
 
 func TestStoreActiveExpiryRemovesBothMaps(t *testing.T) {
-	store := NewStore()
+	store := newStore()
 	expireStoreKey(t, store, "key", "value")
 
 	store.activeExpireCycle(time.Millisecond)
@@ -551,7 +555,7 @@ func TestStoreExistingMutationsRefreshLRU(t *testing.T) {
 
 func TestStoreRemovalPathsClearLRU(t *testing.T) {
 	t.Run("delete", func(t *testing.T) {
-		store := NewStore()
+		store := newStore()
 		if err := store.Set("a", []byte("1"), 0); err != nil {
 			t.Fatalf("Set(a) error = %v", err)
 		}
@@ -561,7 +565,7 @@ func TestStoreRemovalPathsClearLRU(t *testing.T) {
 	})
 
 	t.Run("passive expiry", func(t *testing.T) {
-		store := NewStore()
+		store := newStore()
 		expireStoreKey(t, store, "a", "1")
 
 		store.Get("a")
@@ -569,7 +573,7 @@ func TestStoreRemovalPathsClearLRU(t *testing.T) {
 	})
 
 	t.Run("active expiry", func(t *testing.T) {
-		store := NewStore()
+		store := newStore()
 		expireStoreKey(t, store, "a", "1")
 
 		store.activeExpireCycle(time.Millisecond)
@@ -707,7 +711,7 @@ func TestStoreCapacityMutationsPurgeExpiredKeysBeforeEviction(t *testing.T) {
 
 func TestStoreStats(t *testing.T) {
 	t.Run("get hit miss and passive expiry", func(t *testing.T) {
-		store := NewStore()
+		store := newStore()
 		store.Get("missing")
 		if err := store.Set("a", []byte("1"), 0); err != nil {
 			t.Fatalf("Set(a) error = %v", err)
@@ -720,7 +724,7 @@ func TestStoreStats(t *testing.T) {
 	})
 
 	t.Run("active expiry", func(t *testing.T) {
-		store := NewStore()
+		store := newStore()
 		expireStoreKey(t, store, "a", "1")
 		store.activeExpireCycle(time.Millisecond)
 
@@ -823,7 +827,7 @@ func TestStoreRestoreFailurePreservesStore(t *testing.T) {
 }
 
 func TestStoreRestoreRejectsDuplicateKeys(t *testing.T) {
-	store := NewStore()
+	store := newStore()
 	duplicateKey := Snapshot{Entries: []SnapshotEntry{
 		{Key: "a", Value: []byte("1")},
 		{Key: "a", Value: []byte("2")},

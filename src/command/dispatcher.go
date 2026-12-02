@@ -2,10 +2,12 @@ package command
 
 import (
 	ds "Clavis/src/dataStructures"
+	"Clavis/src/persistence"
 	"Clavis/src/store"
 	"bytes"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -36,12 +38,17 @@ var (
 )
 
 type Service struct {
-	Store *store.Store
+	Store            *store.Store
+	SnapshotPath     string
+	SnapshotInterval time.Duration
+	saveMu           sync.Mutex
 }
 
-func NewService() *Service {
+func NewService(limit int64, snapshotPath string, snapshotInterval time.Duration) *Service {
 	return &Service{
-		Store: store.NewStore(),
+		Store:            store.NewStore(limit),
+		SnapshotPath:     snapshotPath,
+		SnapshotInterval: snapshotInterval,
 	}
 }
 
@@ -201,6 +208,32 @@ func (s *Service) Execute(args []*ds.SDS) *Reply {
 			return &Reply{Type: TypeError, Err: err}
 		}
 		return &Reply{Type: TypeBulk, Bytes: responseSDS}
+
+	case bytes.Equal(cmd, []byte("SAVE")):
+		if len(args) != 1 {
+			return &Reply{Type: TypeError, Err: errors.New("wrong number of arguments for 'save' command")}
+		}
+
+		s.saveMu.Lock()
+		defer s.saveMu.Unlock()
+
+		snapshot := s.Store.Snapshot()
+		err := persistence.Save(s.SnapshotPath, snapshot)
+		if err != nil {
+			return &Reply{Type: TypeError, Err: err}
+		}
+
+		return &Reply{Type: TypeStatus, String: "OK"}
+
+	case bytes.Equal(cmd, []byte("BGSAVE")):
+		if len(args) != 1 {
+			return &Reply{Type: TypeError, Err: errors.New("wrong number of arguments for 'save' command")}
+		}
+
+		if err := s.startBackgroundSnapshot(); err != nil {
+			return &Reply{Type: TypeError, Err: err}
+		}
+		return &Reply{Type: TypeStatus, String: "Background saving started"}
 
 	default:
 		return &Reply{Type: TypeError,
