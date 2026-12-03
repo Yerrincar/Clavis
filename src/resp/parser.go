@@ -45,6 +45,7 @@ var (
 	IncompleteInput          = errors.New("Input data is incomplete, need more bytes")
 	bulkTrailer              = []byte("\r\n")
 	nullBulkString           = []byte("$-1\r\n")
+	emptyArray               = []byte("no values found")
 )
 
 type DataType struct {
@@ -368,4 +369,39 @@ func (r *RespSVC) SerializeBulkString(value *ds.SDS) ([][]byte, error) {
 	header = append(header, CR, LF)
 
 	return [][]byte{header, value.BorrowBytes(), bulkTrailer}, nil
+}
+
+func (r *RespSVC) SerializeBulkArray(values [][]byte) ([][]byte, error) {
+	if values == nil {
+		return [][]byte{}, errors.New("empty values")
+	}
+
+	if len(values) > 1<<20 {
+		return nil, invalidInputArray
+	}
+
+	for _, v := range values {
+		if len(v) > 512*1024*1024 {
+			return nil, invalidInputArray
+		}
+	}
+
+	arrayHeader := make([]byte, 0, 16)
+	arrayHeader = append(arrayHeader, ARRAY)
+	arrayHeader = strconv.AppendInt(arrayHeader, int64(len(values)), 10)
+	arrayHeader = append(arrayHeader, CR, LF)
+
+	encoded := make([][]byte, 0, 1+3*len(values))
+	encoded = append(encoded, arrayHeader)
+
+	for _, value := range values {
+		bulkHeader := make([]byte, 0, 16)
+		bulkHeader = append(bulkHeader, BULK)
+		bulkHeader = strconv.AppendInt(bulkHeader, int64(len(value)), 10)
+		bulkHeader = append(bulkHeader, CR, LF)
+
+		encoded = append(encoded, bulkHeader, value, bulkTrailer)
+	}
+
+	return encoded, nil
 }
